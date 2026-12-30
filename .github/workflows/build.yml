@@ -57,7 +57,7 @@ jobs:
         working-directory: StraxSRC
         run: |
           sed -i 's/\r$//' gradlew
-          printf '\ntasks.withType(JavaCompile).configureEach { options.compilerArgs += ["-Xmaxerrs", "100000"] }\n' >> build.gradle
+          printf '\ntasks.withType(JavaCompile).configureEach { options.compilerArgs += ["-Xmaxerrs", "3000"] }\n' >> build.gradle
           bash gradlew build > log.txt 2>&1
 
       - name: Save log
