@@ -17,18 +17,44 @@ jobs:
           curl -sSL --fail -o src.zip https://github.com/stepangor725-dev/V1/releases/download/Maincraft/StraxSRC.zip
           unzip -q src.zip
           rm -rf StraxSRC/.gradle StraxSRC/build
+          curl -sSL --fail -o yarn.jar https://maven.fabricmc.net/net/fabricmc/yarn/1.21.11+build.6/yarn-1.21.11+build.6-v2.jar
 
-      - name: Disable backend
-        working-directory: StraxSRC
+      - name: Fix sources
         run: |
-          sed -i -E 's|^      var9\.start\(\);(\r?)$|      if (Boolean.getBoolean("strax.backend")) var9.start();\1|' src/main/java/strax/engine/client/Engine.java
-          grep -q 'strax.backend' src/main/java/strax/engine/client/Engine.java
+          J=StraxSRC/src/main/java/strax
+          sed -i -E 's|^      var9\.start\(\);(\r?)$|      if (Boolean.getBoolean("strax.backend")) var9.start();\1|' $J/engine/client/Engine.java
+          grep -q 'strax.backend' $J/engine/client/Engine.java
+          sed -i '719{/^}\s*$/d}' $J/client/combat/SimulatedPlayerInput.java
+          cat > remap.py <<'PY'
+          import re, sys, zipfile, pathlib
+          lines = zipfile.ZipFile(sys.argv[1]).read("mappings/mappings.tiny").decode().splitlines()
+          ns = lines[0].split("\t")[3:]
+          i, n = ns.index("intermediary"), ns.index("named")
+          cls, mem = {}, {}
+          for l in lines[1:]:
+              p = l.split("\t")
+              if p[0] == "c":
+                  cls[p[1+i].split("/")[-1].split("$")[-1]] = p[1+n].replace("/", ".").replace("$", ".")
+              elif len(p) > 3 and p[0] == "" and p[1] in ("m", "f"):
+                  k = p[3+i]
+                  if re.fullmatch(r"(method|field|comp)_\d+", k):
+                      mem[k] = p[3+n]
+          C = re.compile(r"\b(?:net\.minecraft\.(?:[a-z0-9_]+\.)*)?class_\d+(?:[.$]class_\d+)*\b")
+          M = re.compile(r"\b(?:method|field|comp)_\d+\b")
+          for f in pathlib.Path(sys.argv[2]).rglob("*.java"):
+              s = f.read_bytes().decode("utf-8")
+              t = C.sub(lambda m: cls.get(re.split(r"[.$]", m[0])[-1], m[0]), s)
+              t = M.sub(lambda m: mem.get(m[0], m[0]), t)
+              if t != s:
+                  f.write_bytes(t.encode("utf-8"))
+          PY
+          python3 remap.py yarn.jar StraxSRC/src/main/java
 
       - name: Build
         working-directory: StraxSRC
         run: |
           sed -i 's/\r$//' gradlew
-          bash gradlew build > log.txt 2>&1 || { grep -A6 -E 'What went wrong|error:' log.txt | head -40; tail -n 5 log.txt; exit 1; }
+          bash gradlew build > log.txt 2>&1 || { grep -A3 'error:' log.txt | head -60; grep -A8 'What went wrong' log.txt | head -20; grep -E '^[0-9]+ errors?' log.txt; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
