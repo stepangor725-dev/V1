@@ -1,6 +1,9 @@
 name: build
 on: [push, workflow_dispatch]
 
+permissions:
+  contents: write
+
 jobs:
   jar:
     runs-on: ubuntu-latest
@@ -54,7 +57,16 @@ jobs:
         working-directory: StraxSRC
         run: |
           sed -i 's/\r$//' gradlew
-          bash gradlew build > log.txt 2>&1 || { grep -A3 'error:' log.txt | head -60; grep -A8 'What went wrong' log.txt | head -20; grep -E '^[0-9]+ errors?' log.txt; exit 1; }
+          printf '\ntasks.withType(JavaCompile).configureEach { options.compilerArgs += ["-Xmaxerrs", "100000"] }\n' >> build.gradle
+          bash gradlew build > log.txt 2>&1
+
+      - name: Save log
+        if: always()
+        run: |
+          mkdir out && cp StraxSRC/log.txt out/ && cd out
+          git init -q && git checkout -q -b logs && git add log.txt
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "build log"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" logs
 
       - uses: actions/upload-artifact@v4
         with:
